@@ -548,7 +548,16 @@ Rules for a display app that talks to the ESP32. Each one cost bench time:
    keeps running and both halves reconnect on their own, including after the
    ESP32 is reset into its ROM loader by the `w\a` flasher queries.
 
-**Building and flashing the ESP32 half.** The ESP32 half is not a wilibsp
+**Building the ESP32 half.** The public route is the `esp32/` package of the
+OneWili repository (https://github.com/freewili/onewili): an ESP-IDF
+component that carries the link to MAIN, the OneWili API and peer streams,
+with a complete example that pairs with `apps/dualcpu`. Build it with ESP-IDF
+and hand its build folder to `ESP32_APP` (below). Its README has the rules
+for an ESP32 half, including the RGB LED's bit timing, which no LED-library
+preset gets right. The rest of this paragraph describes the older route
+through the ESP32 firmware project.
+
+**Building and flashing the ESP32 half in the firmware project.** The ESP32 half is not a wilibsp
 target. It is a menuconfig choice in the FreeWili 2 ESP32 firmware project,
 "BSP app on the ESP32" (none by default; the OneWili demo, which exercises the
 text, binary-event and stream channels; and the dual-CPU app's ESP32 half),
@@ -590,8 +599,8 @@ ESP32 half without saying which firmware they need.
 `docs/app-esp32-bundle.md` has the file format and the device behaviour.
 
 **Not there yet:** a released firmware that starts the ESP32 half of a
-bundled UF2; building the ESP32 half itself from this repository (it is still
-an ESP-IDF project of its own); text or binary events pushed to the CM0; anything that lets a display app run code on the ESP32 without an
+bundled UF2; building the ESP32 half itself from this repository (it is an
+ESP-IDF project of its own, in the OneWili repository); text or binary events pushed to the CM0; anything that lets a display app run code on the ESP32 without an
 ESP32 app already flashed there.
 
 ## How to add a driver

@@ -16,7 +16,10 @@ build does, not as what a customer's unit does.
 
 ## Making one
 
-Build the ESP32 half with ESP-IDF, then name its build folder (the one holding
+Write the ESP32 half with the `esp32/` package of the
+[OneWili repository](https://github.com/freewili/onewili) (an ESP-IDF
+component and a complete example that pairs with `apps/dualcpu`), build it
+with ESP-IDF, then name its build folder (the one holding
 `flasher_args.json`) or its app `.bin` when building the DISPLAY half. Either
 in the app's `CMakeLists.txt`:
 
