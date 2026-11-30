@@ -10,9 +10,11 @@ Commands:
   fw new-app <name>  scaffold apps/<name> from apps/template
   fw install-app UF2 copy an app to the device SD card's /apps directory
   fw run-app PATH     launch an installed /apps/PATH UF2 on DISPLAY
+  fw bundle-esp32 UF2 ESP32  put an ESP32 app image inside an app UF2
+  fw bundle-info UF2  show (and --extract) the ESP32 app image an app UF2 carries
 Add --print to any build/flash/test command to print the command(s) instead of running.
 """
-import argparse, os, pathlib, shutil, socket, stat, struct, subprocess, sys, time, zlib
+import argparse, json, os, pathlib, shutil, socket, stat, struct, subprocess, sys, time, zlib
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 BUILD_DIR = REPO_ROOT / "build"
@@ -49,6 +51,7 @@ PT_LOAD = 1
 # chip. The address windows alone do not catch that: RP2040 SRAM also starts at
 # 0x20000000, so its blocks land inside the SRAM app window.
 from make_app_uf2 import UF2_FLAG_FAMILY_ID, RP2350_ARM_S_FAMILY_ID
+import uf2_bundle
 
 def check_app_uf2(path):
     """Fail closed unless every UF2 payload targets DISPLAY SRAM or PSRAM."""
@@ -93,6 +96,40 @@ def check_app_uf2(path):
     if len(seen_blocks) != declared_blocks or seen_blocks != set(range(declared_blocks)):
         raise ValueError("UF2 is incomplete: declared block set is not present")
     return target
+
+def bundle_esp32(uf2, esp32, out=None, max_size=uf2_bundle.ESP32_APP_SLOT_BYTES):
+    """Put the ESP32 half of an app inside its UF2. Returns the manifest.
+
+    The result is checked as an app UF2 before it replaces anything, so a
+    bundle can never turn a loadable app into one `fw install-app` refuses.
+    """
+    uf2 = pathlib.Path(uf2)
+    out = pathlib.Path(out) if out else uf2
+    check_app_uf2(uf2)
+    app, chip = uf2_bundle.find_esp_app(esp32)
+    packed = uf2_bundle.pack(uf2.read_bytes(), app.read_bytes(), chip, max_size)
+    manifest, _image = uf2_bundle.read_bundle(packed)
+    temporary = out.with_name(out.name + ".tmp")
+    temporary.write_bytes(packed)
+    try:
+        check_app_uf2(temporary)
+        os.replace(temporary, out)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return manifest
+
+def bundle_info(uf2, extract=None):
+    """The verified manifest of the ESP32 image a UF2 carries, or None."""
+    bundle = uf2_bundle.read_bundle(pathlib.Path(uf2).read_bytes())
+    if bundle is None:
+        return None
+    manifest, image = bundle
+    if extract:
+        folder = pathlib.Path(extract)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "app.bin").write_bytes(image)
+        (folder / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    return manifest
 
 def _fwfinder_main_port(serial_number=None):
     """Return MAIN's serial port using pyfwfinder (loaded only for this command)."""
@@ -293,9 +330,13 @@ def install_app(uf2, serial_number=None, timeout=25, port=None, folder=None):
     if len(names) != len(set(names)):
         raise ValueError("UF2 inputs must have distinct destination filenames")
     targets = [check_app_uf2(source) for source in sources]
+    # A damaged ESP32 half is refused here, on the PC, like a damaged app.
+    bundles = [bundle_info(source) for source in sources]
     folder_parts = _app_subfolder(folder)
-    for source, target in zip(sources, targets):
+    for source, target, bundle in zip(sources, targets, bundles):
         print(f"verified {source.name}: {target} app, no QSPI-flash payloads")
+        if bundle:
+            print(f"  carries {uf2_bundle.summary(bundle)}")
     port = port or _fwfinder_main_port(serial_number)
     baseline = _mounted_volumes()
     pc_selected = False
@@ -820,6 +861,17 @@ def main(argv=None):
     sp.add_argument("--device")
     sp.add_argument("--port")
     sp.add_argument("--timeout", type=float, default=120)
+    sp = sub.add_parser("bundle-esp32")
+    sp.add_argument("uf2", help="app UF2 built by fw2_display_app()")
+    sp.add_argument("esp32", help="ESP-IDF build folder, or the app .bin itself")
+    sp.add_argument("-o", "--out", help="write here instead of rewriting the UF2 in place")
+    sp.add_argument("--max-size", type=lambda v: int(v, 0),
+                    default=uf2_bundle.ESP32_APP_SLOT_BYTES,
+                    help="largest ESP32 image accepted, in bytes (0 = no limit)")
+    sp = sub.add_parser("bundle-info")
+    sp.add_argument("uf2")
+    sp.add_argument("--extract", metavar="DIR",
+                    help="also write app.bin and manifest.json to DIR")
 
     sp = sub.add_parser("screenshot")
     sp.add_argument("-o", "--out", default="screenshot.png")
@@ -871,6 +923,22 @@ def main(argv=None):
         install_app(a.uf2, a.device, a.timeout, a.port, a.folder)
     elif a.cmd == "run-app":
         run_app(a.path, a.device, a.timeout, a.port)
+    elif a.cmd in ("bundle-esp32", "bundle-info"):
+        try:
+            if a.cmd == "bundle-esp32":
+                manifest = bundle_esp32(a.uf2, a.esp32, a.out, a.max_size)
+                print(f"{a.out or a.uf2}: carries {uf2_bundle.summary(manifest)}")
+            else:
+                manifest = bundle_info(a.uf2, a.extract)
+                if manifest is None:
+                    print(f"{a.uf2}: no ESP32 app image")
+                else:
+                    print(f"{a.uf2}: carries {uf2_bundle.summary(manifest)}")
+                    if a.extract:
+                        print(f"extracted app.bin and manifest.json to {a.extract}")
+        except (OSError, ValueError) as exc:
+            print(f"fw {a.cmd}: {exc}", file=sys.stderr)
+            return 2
     elif a.cmd == "screenshot":
         crop = tuple(int(v) for v in a.crop.split(",")) if a.crop else None
         if crop is not None and len(crop) != 4:
