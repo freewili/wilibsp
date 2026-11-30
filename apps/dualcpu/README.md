@@ -90,10 +90,9 @@ so it has to. The app also reports the live rails to the main CPU with
 ## Running both halves
 
 1. **Main CPU.** It needs a FreeWili 2 firmware build with OneWili peer
-   streams: firmware branch `feat/esp32-onewili-streams` (based on
-   `release/v08-preview.3`), which adds the stream router, the `h\a\w`,
-   `h\a\p` and `h\a\c` System commands (stable ids 625-627) and
-   **Wireless > ESP32 Mode** (`w\e`, id 624). This app calls them by their
+   streams: firmware `main`, which has the stream router, the `h\a\w`,
+   `h\a\p` and `h\a\c` System commands (stable ids 706-708) and
+   **Wireless > ESP32 Mode** (`w\e`, id 634). This app calls them by their
    text paths, so it does not depend on the numeric ids (the WASM bindings
    do). On an older firmware the stream link is never confirmed ("main link
    NO CREDIT YET") and every write is refused.
