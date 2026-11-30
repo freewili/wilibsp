@@ -96,21 +96,24 @@ so it has to. The app also reports the live rails to the main CPU with
    text paths, so it does not depend on the numeric ids (the WASM bindings
    do). On an older firmware the stream link is never confirmed ("main link
    NO CREDIT YET") and every write is refused.
-2. **ESP32-C5.** Build the ESP32 (Bottlenose) firmware in
-   `freewilibottlenose/` of the same firmware branch, with its dual-CPU app
-   selected: menuconfig **FreeWili Bottlenose > BSP app on the ESP32 >
-   Dual-CPU app, ESP32 half**, which is `CONFIG_BNOSE_BSP_APP_DUALCPU=y`.
-   The committed overlay `sdkconfig.bsp-dualcpu` keeps it out of the
-   defaults (ESP-IDF v6.0.1):
+2. **ESP32-C5.** The ESP32 half is the example in the OneWili submodule,
+   `libs/onewili/esp32/examples/dualcpu`. It is an ordinary ESP-IDF project
+   (v6.0.1) and needs nothing from the firmware source:
 
    ```sh
-   idf.py -B build.esp32c5-dualcpu -D IDF_TARGET=esp32c5 \
-          -D SDKCONFIG=build.esp32c5-dualcpu/sdkconfig \
-          -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.bsp-dualcpu" build
+   cd libs/onewili/esp32/examples/dualcpu
+   idf.py -B build -D IDF_TARGET=esp32c5 build
    ```
 
-   Flash it over the ESP32-C5's own USB Serial/JTAG port, which also carries
-   its log (a `dualcpu:` summary line every 5 s).
+   You do not flash it yourself. It travels inside the app's UF2 (step 4),
+   and the main CPU writes it to a spare slot of the ESP32's flash the first
+   time the app is launched, starts it with the app, and returns the ESP32
+   to its stock firmware when the app exits. The stock firmware is never
+   overwritten. [docs/app-esp32-bundle.md](../../docs/app-esp32-bundle.md)
+   has the details; `libs/onewili/esp32/README.md` covers writing your own
+   ESP32 half. The ESP32-C5's own USB Serial/JTAG port carries its log (a
+   `dualcpu:` summary line every 5 s); open it without asserting RTS, which
+   resets the chip.
 3. **ESP32 Mode.** The main CPU answers the ESP32's OneWili traffic only when
    **Wireless > ESP32 Mode** is **OneWili API**. This app sets it once at
    launch with `ow_wireless_e_sp32_mode(&dev, 1)` and shows the result
@@ -127,9 +130,20 @@ so it has to. The app also reports the live rails to the main CPU with
    tools/fw rtt                # stats lines; type commands here
    ```
 
-   Or install it non-destructively with
-   `tools/fw install-app build/apps/dualcpu/dualcpu.uf2` and launch it with
-   `tools/fw run-app dualcpu.uf2`.
+   That runs the DISPLAY half alone. To run both halves, add the ESP32 build
+   from step 2 to the UF2, put it on the SD card and launch it:
+
+   ```sh
+   tools/fw bundle-esp32 build/apps/dualcpu/dualcpu.uf2 \
+            libs/onewili/esp32/examples/dualcpu/build
+   tools/fw install-app build/apps/dualcpu/dualcpu.uf2
+   tools/fw run-app dualcpu.uf2
+   ```
+
+   Configuring with `-DFW2_ESP32_APP_dualcpu=<that build directory>` makes
+   `tools/fw build dualcpu` produce the two-half UF2 directly. The first
+   launch takes about 15 s while the ESP32 half is written; later launches
+   start it in about a second.
 
 Expect "waiting for esp32" until the ESP32 app has booted and its link is
 confirmed, then "esp32 LIVE", telemetry filling the left column, and PING
@@ -150,6 +164,11 @@ stream commands had ids 614-617. On `feat/esp32-onewili-streams` they were
 renumbered to 624-627 after ISO-TP (614-623); the code is otherwise the
 same. Rerun on the rebased images on 2026-09-28 with the same results:
 `docs/superpowers/findings/2026-09-28-dualcpu-renumbered-ids-rerun.md`.
+On firmware `main` they are 634 and 706-708.
+
+The one-UF2 route in step 2 and step 4 was verified on 2026-11-29 and again
+on 2026-11-30 on firmware `main`, with the ESP32 half built from the OneWili
+submodule: `docs/superpowers/findings/2026-11-29-esp32-bundle-e2e.md`.
 
 v002 puts each front-panel label directly above its button and moves SCAN to
 the title bar; every button press and label touch was checked on hardware on
