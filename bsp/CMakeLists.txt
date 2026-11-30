@@ -186,7 +186,7 @@ set(FW2_TOOLS_DIR "${CMAKE_CURRENT_LIST_DIR}/../tools" CACHE PATH
     "Directory containing FW2 build validation tools")
 
 function(fw2_display_app target)
-    cmake_parse_arguments(PARSE_ARGV 1 APP "" "NAME;VERSION;DESCRIPTION;REPOSITORY" "POWER_ZONES")
+    cmake_parse_arguments(PARSE_ARGV 1 APP "" "NAME;VERSION;DESCRIPTION;REPOSITORY;ESP32_APP" "POWER_ZONES")
     if(NOT APP_NAME)
         set(APP_NAME "${target}")
     endif()
@@ -305,6 +305,27 @@ function(fw2_display_app target)
                 "$<TARGET_FILE:${target}>"
                 "$<TARGET_FILE_DIR:${target}>/${target}.uf2"
         VERBATIM)
+    # An app with a half on the ESP32-C5 carries that half in its own UF2
+    # (docs/app-esp32-bundle.md). ESP32_APP names the ESP-IDF build folder or
+    # the app .bin; it is built separately, so its path usually differs per
+    # machine and may instead be given as the cache variable
+    # FW2_ESP32_APP_<target> (cmake -DFW2_ESP32_APP_dualcpu=...). With neither
+    # set the UF2 is the DISPLAY half alone and the build is unchanged.
+    set(FW2_ESP32_APP_${target} "" CACHE PATH
+        "ESP-IDF build folder or app .bin bundled into ${target}.uf2 (empty: none)")
+    if(NOT APP_ESP32_APP)
+        set(APP_ESP32_APP "${FW2_ESP32_APP_${target}}")
+    endif()
+    if(APP_ESP32_APP)
+        set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS
+            "${FW2_TOOLS_DIR}/uf2_bundle.py")
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND ${Python3_EXECUTABLE} "${FW2_TOOLS_DIR}/fw.py" bundle-esp32
+                    "$<TARGET_FILE_DIR:${target}>/${target}.uf2"
+                    "${APP_ESP32_APP}"
+            COMMENT "Bundling the ESP32 half of ${target} from ${APP_ESP32_APP}"
+            VERBATIM)
+    endif()
     add_custom_command(TARGET ${target} POST_BUILD
         COMMAND ${Python3_EXECUTABLE} "${FW2_TOOLS_DIR}/check_app_uf2.py"
                 "$<TARGET_FILE_DIR:${target}>/${target}.uf2"

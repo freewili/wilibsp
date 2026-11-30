@@ -247,3 +247,15 @@ def test_psram_bootstrap_makes_app_board_init_skip_qmi_retime():
     assert "if (s_psram_bootstrapped)" in board
     assert "board_init_inherited();" in board
     assert board.index("s_psram_bootstrapped = true;") > board.index("psram_reinitialize();")
+
+
+def test_wrapper_bundles_an_esp32_half_only_when_one_is_named():
+    cmake = (ROOT / "bsp" / "CMakeLists.txt").read_text(encoding="utf-8")
+    wrapper = cmake[cmake.index("function(fw2_display_app target)"):]
+    wrapper = wrapper[:wrapper.index("endfunction()")]
+    assert "ESP32_APP" in wrapper and "FW2_ESP32_APP_${target}" in wrapper
+    bundle = wrapper.index("bundle-esp32")
+    # Guarded, so an app that names no ESP32 half builds exactly as before...
+    assert wrapper.rindex("if(APP_ESP32_APP)", 0, bundle) > wrapper.index("make_app_uf2.py")
+    # ...and bundled before the final check, so the check sees the shipped file.
+    assert bundle < wrapper.rindex("check_app_uf2.py")

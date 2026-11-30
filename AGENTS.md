@@ -77,7 +77,7 @@ Windows one — both just call `python tools/fw.py "$@"`).
 | `fw test`           | Configure + build + run the standalone host CTest tree in `tests/` (MinGW GCC + Ninja on Windows; no Pico SDK, no hardware)             |
 | `fw new-app <name>` | Scaffold `apps/<name>` by copying `apps/template` and rewriting the CMake target name                                                   |
 | `fw install-app <uf2> [<uf2> ...]` | Find MAIN with fwFinder, hand its SD reader to the PC, copy and flush one or more UF2s to `/apps/` (or `--folder path` beneath it), wait for writes to settle, and return the SD to MAIN without a Windows eject/unmount |
-| `fw bundle-esp32 <uf2> <esp32>` | Put the ESP32 half of an app (an ESP-IDF build folder or app `.bin`) inside its app UF2, in place or to `-o`. Host tooling only: no firmware reads the ESP32 half yet (`docs/app-esp32-bundle.md`) |
+| `fw bundle-esp32 <uf2> <esp32>` | Put the ESP32 half of an app (an ESP-IDF build folder or app `.bin`) inside its app UF2, in place or to `-o`. `fw2_display_app(... ESP32_APP <path>)` does the same during the build. Released firmware ignores the ESP32 half (`docs/app-esp32-bundle.md`) |
 | `fw bundle-info <uf2>` | Show and verify the ESP32 app image a UF2 carries; `--extract DIR` writes it back out |
 | `fw screenshot`     | Capture the screen to a PNG (`--surface lcd|dvi`, `--crop x,y,w,h`, `--scale N`) via the agentio RTT channel (verified on hardware 2026-07-26) |
 | `fw press <btn>`    | Inject a button press+release (`fw hold` / `fw release` for a sustained hold) |
@@ -548,7 +548,16 @@ Rules for a display app that talks to the ESP32. Each one cost bench time:
    keeps running and both halves reconnect on their own, including after the
    ESP32 is reset into its ROM loader by the `w\a` flasher queries.
 
-**Building and flashing the ESP32 half.** The ESP32 half is not a wilibsp
+**Building the ESP32 half.** The public route is the `esp32/` package of the
+OneWili repository (https://github.com/freewili/onewili): an ESP-IDF
+component that carries the link to MAIN, the OneWili API and peer streams,
+with a complete example that pairs with `apps/dualcpu`. Build it with ESP-IDF
+and hand its build folder to `ESP32_APP` (below). Its README has the rules
+for an ESP32 half, including the RGB LED's bit timing, which no LED-library
+preset gets right. The rest of this paragraph describes the older route
+through the ESP32 firmware project.
+
+**Building and flashing the ESP32 half in the firmware project.** The ESP32 half is not a wilibsp
 target. It is a menuconfig choice in the FreeWili 2 ESP32 firmware project,
 "BSP app on the ESP32" (none by default; the OneWili demo, which exercises the
 text, binary-event and stream channels; and the dual-CPU app's ESP32 half),
@@ -576,16 +585,22 @@ resets recovered, PC-to-DISPLAY and PC-to-ESP32 text-route echoes clean
 ESP32's GPIO-report and text-event mirrors, and the green button under load
 in `canblast`.
 
-**One file for both halves.** `fw bundle-esp32 <uf2> <esp-idf-build>` appends
-the ESP32 app image to the app's UF2 so the app is a single file in `/apps`,
-and `fw install-app` verifies it. This is host tooling only: no firmware
-reads the ESP32 half yet, so the ESP32 still has to be flashed as above.
-`docs/app-esp32-bundle.md` has the file format and the intended device
-behaviour. Do not describe a bundled UF2 as installing its ESP32 half.
+**One file for both halves.** `fw2_display_app(... ESP32_APP <esp-idf-build>)`,
+or the cache variable `FW2_ESP32_APP_<target>`, appends the ESP32 app image to
+the app's UF2 at build time; `fw bundle-esp32` does it by hand and
+`fw install-app` verifies it. Firmware that understands the bundle starts the
+ESP32 half when the app is launched and puts the stock ESP32 firmware back
+when it ends. **No released firmware does that yet**: it was verified on
+hardware on 2026-11-29 against a development build
+(`docs/superpowers/findings/2026-11-29-esp32-bundle-e2e.md`). On released
+firmware a bundled UF2 runs as its DISPLAY half alone and the ESP32 still has
+to be flashed as above, so do not tell a user a bundled UF2 installs its
+ESP32 half without saying which firmware they need.
+`docs/app-esp32-bundle.md` has the file format and the device behaviour.
 
-**Not there yet:** one build target that produces both halves; firmware that
-flashes the ESP32 half out of a bundled UF2; text or binary events pushed to
-the CM0; anything that lets a display app run code on the ESP32 without an
+**Not there yet:** a released firmware that starts the ESP32 half of a
+bundled UF2; building the ESP32 half itself from this repository (it is an
+ESP-IDF project of its own, in the OneWili repository); text or binary events pushed to the CM0; anything that lets a display app run code on the ESP32 without an
 ESP32 app already flashed there.
 
 ## How to add a driver
@@ -698,7 +713,8 @@ counters over RTT instead while a link is busy.
   `ow_stream_wire.h` beside it, "The ESP32-C5 and peer streams" above,
   `apps/dualcpu`, and the two dualcpu findings files.
 - **Both halves in one UF2**: `docs/app-esp32-bundle.md`
-  (`tools/uf2_bundle.py`, `fw bundle-esp32`, `fw bundle-info`).
+  (`tools/uf2_bundle.py`, `fw bundle-esp32`, `fw bundle-info`, the
+  `ESP32_APP` option of `fw2_display_app()`).
 - **Related default-firmware subsystems** (implemented upstream in the default
   FreeWili 2 firmware, not in this BSP): LoRa WIO-E5 bridge
   (`docs/drivers/lora.md`), the MAIN-side ESP32-C5 link and
