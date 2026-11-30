@@ -4,29 +4,50 @@ An app with a half on the ESP32-C5 can carry that half inside its own `.uf2`.
 The file in `/apps` is then the whole app: the DISPLAY image, followed by the
 ESP32 app image.
 
-**Status: host tooling only.** `fw bundle-esp32` writes the file, and
-`fw bundle-info`, `fw install-app` and the build's UF2 check read and verify
-it. No device firmware reads the ESP32 half yet, so a bundled UF2 launches
-exactly like the same app without one and the ESP32 keeps whatever firmware it
-already has. Everything under "Intended device behaviour" is design intent,
-not a result. Nothing here has been run on hardware.
+**Status: needs firmware that is not released yet.** The stock firmware
+released so far ignores the ESP32 half: a bundled UF2 launches exactly like
+the same app without one and the ESP32 keeps the firmware it has. A
+development build of the MAIN and ESP32 firmware reads the bundle and starts
+the ESP32 half automatically; the whole path was run on hardware against that
+build on 2026-11-29
+([findings](superpowers/findings/2026-11-29-esp32-bundle-e2e.md)). Until a
+release carries it, treat "Device behaviour" below as what that development
+build does, not as what a customer's unit does.
 
 ## Making one
 
-Build the DISPLAY half as usual and the ESP32 half with ESP-IDF, then:
+Build the ESP32 half with ESP-IDF, then name its build folder (the one holding
+`flasher_args.json`) or its app `.bin` when building the DISPLAY half. Either
+in the app's `CMakeLists.txt`:
+
+```cmake
+fw2_display_app(dualcpu
+    VERSION 002
+    DESCRIPTION "..."
+    ESP32_APP "${CMAKE_CURRENT_LIST_DIR}/../../esp/build")
+```
+
+or, since that path usually differs from machine to machine, as a cache
+variable named after the target, with nothing in the `CMakeLists.txt`:
 
 ```bash
+cmake -B build -DFW2_ESP32_APP_dualcpu=path/to/esp-idf-build
 fw build dualcpu
-fw bundle-esp32 build/apps/dualcpu/dualcpu.uf2 path/to/esp-idf-build
 fw install-app build/apps/dualcpu/dualcpu.uf2
 ```
 
-The second argument is an ESP-IDF build folder (the one holding
-`flasher_args.json`; the app image it names is used) or the app `.bin` itself.
+The build then bundles the ESP32 image into the UF2 after linking and checks
+the result. With neither set the UF2 is the DISPLAY half alone, as before. A
+path that is not an ESP-IDF build folder or app image fails the build.
+
+The same step by hand, for a UF2 that already exists:
+
+```bash
+fw bundle-esp32 build/apps/dualcpu/dualcpu.uf2 path/to/esp-idf-build
+```
+
 The UF2 is rewritten in place unless `-o OUT.uf2` is given. Running it again
-replaces the ESP32 half, so it is safe to repeat after either half is rebuilt.
-A rebuild of the DISPLAY half writes a fresh UF2 without an ESP32 half; bundle
-again afterwards.
+replaces the ESP32 half.
 
 Only the app image is carried. The ESP32's bootloader and partition table are
 not part of an app and are never included.
@@ -42,7 +63,7 @@ fw bundle-info build/apps/dualcpu/dualcpu.uf2 --extract out  # app.bin + manifes
 - a file that is not an ESP-IDF **app** image, which catches the bootloader
   and the partition table from the same build folder;
 - an image larger than 3,080,192 bytes (`0x2F0000`), one app slot of the
-  proposed partition layout below. `--max-size BYTES` changes the limit and
+  partition layout below. `--max-size BYTES` changes the limit and
   `--max-size 0` removes it.
 
 `fw install-app` verifies the ESP32 half of every UF2 it is given and refuses
@@ -84,9 +105,8 @@ readers:
 - File names are printable ASCII without spaces.
 
 A loader that honours the not-main-flash flag stages the same bytes from a
-bundled UF2 as from the plain one. Whether every launch path of the stock
-firmware skips flagged blocks has not been tested on hardware with a bundled
-file.
+bundled UF2 as from the plain one. MAIN's Run App path does: bundled UF2s
+launched normally in the hardware run.
 
 ### `esp32/manifest.json`
 
@@ -114,51 +134,66 @@ Compact JSON, ASCII, at most 2,048 bytes:
 The ESP-IDF app image, byte for byte as the build produced it. An app image
 can be written to any app partition, so the file carries no flash offset.
 
-## Intended device behaviour
+## Device behaviour
 
-Design intent for the firmware side, recorded so both ends are built against
-the same picture. None of it exists yet.
+What the development firmware does with a bundled UF2. See the status note at
+the top: no released firmware does this yet.
 
-The ESP32-C5 has 8 MB of flash and its stock partition layout uses about
-2.1 MB of it.
-The stock firmware would stay where it is, in a partition that is never
-rewritten, and custom app images would go in two new app slots. The
-bootloader chooses which image to start from a small boot-selection
-partition on every reset:
+The ESP32-C5 has 8 MB of flash. Its stock firmware stays in a partition that
+is never rewritten, and two more app slots hold custom images. The bootloader
+starts whichever image a small boot-selection partition names, and the stock
+firmware when it names none:
 
 | Partition | Offset | Size | |
 | --- | --- | --- | --- |
-| settings | `0x009000` | 24 KB | as today |
-| radio calibration | `0x00F000` | 4 KB | as today |
-| stock firmware | `0x010000` | 2 MB | as today, never rewritten |
-| stock file storage | `0x210000` | 16 KB | as today |
+| settings | `0x009000` | 24 KB | unchanged from released units |
+| radio calibration | `0x00F000` | 4 KB | unchanged |
+| stock firmware | `0x010000` | 2 MB | unchanged, never rewritten |
+| stock file storage | `0x210000` | 16 KB | unchanged |
 | boot selection | `0x214000` | 8 KB | new |
 | custom-app settings | `0x216000` | 24 KB | new, separate from the stock settings |
 | custom app slot A | `0x220000` | `0x2F0000` (2.94 MB) | new |
 | custom app slot B | `0x510000` | `0x2F0000` (2.94 MB) | new |
 
-On launching a bundled app, MAIN would:
+When MAIN launches an app (the Apps browser, or the Run App command):
 
-1. read the manifest and compare `app.sha256` with the hash it recorded for
-   each slot;
-2. write `esp32/app.bin` to a slot only when no slot already holds that image
-   (tens of seconds, once per image);
-3. select that slot and reset the ESP32, which takes a second or two;
-4. on leaving the app, clear the boot selection and reset the ESP32 again so
-   it returns to the stock firmware. This step must not depend on the custom
-   app answering.
+1. It starts the DISPLAY half as usual. An app with no ESP32 half goes no
+   further; the ESP32 is not powered or asked anything.
+2. It reads the manifest and asks the ESP32 to hash each custom slot over the
+   image's length.
+3. If a slot already holds exactly that image, MAIN tells the ESP32 to restart
+   into it. Otherwise it writes `esp32/app.bin` to a slot first, checks the
+   slot's SHA-256 against the manifest, and then restarts the ESP32 into it.
+   An empty slot is used before one holding another app.
+4. When the stock DISPLAY firmware starts again, which is how every app ends
+   (HOME hold, a display reset, a MAIN restart), MAIN returns the ESP32 to the
+   stock firmware. It asks the running image first and, if that does not
+   answer, erases the boot selection itself.
 
-An app would still follow the rules in "The ESP32-C5 and peer streams" in
+Measured on one unit with a 1.79 MB image:
+
+| | |
+| --- | --- |
+| DISPLAY half running after Run App | 2.7 s |
+| ESP32 half restarting, image already in a slot | 0.5 s after the DISPLAY half |
+| ESP32 half restarting, image written first | 55 s after the DISPLAY half |
+| ESP32 back on stock after the app ends | under 1 s |
+
+So the first launch of an app, or of a new build of it, takes about a minute
+before the ESP32 half answers, and later launches do not. The DISPLAY half is
+running throughout and sees a silent ESP32 until then.
+
+An app still follows the rules in "The ESP32-C5 and peer streams" in
 `AGENTS.md`: hold power zone 5 up, set ESP32 Mode, and treat a silent ESP32 as
-a normal condition. On firmware that does not read the bundle, the ESP32 half
-never arrives and the DISPLAY half sees exactly that: no answer.
+a normal condition.
 
-Open points for whoever builds the firmware side:
+Not covered by the hardware run:
 
-- Whether the stock file-storage partition really sits at `0x210000` on
-  shipped units. The table assumes it directly follows the stock firmware.
-- Whether every launch path skips not-main-flash blocks, and whether any
-  progress display counts blocks from the header (the total now includes the
-  ESP32 half).
-- Launch time: the whole file is read at launch, so a bundled UF2 takes longer
-  to open than its DISPLAY half alone. Not measured.
+- The launch path in which the DISPLAY loads the UF2 itself. It needs DISPLAY
+  firmware from the same development build, and the run used a released
+  DISPLAY. MAIN gets no result from that load, so it starts the ESP32 half on
+  the request; if the load fails, the ESP32 half stays up until the next
+  launch or display restart.
+- Units that have not taken the new ESP32 partition table. Their ESP32
+  firmware does not answer the slot query, and MAIN gives up without touching
+  the ESP32.
