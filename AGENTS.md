@@ -77,6 +77,8 @@ Windows one — both just call `python tools/fw.py "$@"`).
 | `fw test`           | Configure + build + run the standalone host CTest tree in `tests/` (MinGW GCC + Ninja on Windows; no Pico SDK, no hardware)             |
 | `fw new-app <name>` | Scaffold `apps/<name>` by copying `apps/template` and rewriting the CMake target name                                                   |
 | `fw install-app <uf2> [<uf2> ...]` | Find MAIN with fwFinder, hand its SD reader to the PC, copy and flush one or more UF2s to `/apps/` (or `--folder path` beneath it), wait for writes to settle, and return the SD to MAIN without a Windows eject/unmount |
+| `fw bundle-esp32 <uf2> <esp32>` | Put the ESP32 half of an app (an ESP-IDF build folder or app `.bin`) inside its app UF2, in place or to `-o`. Host tooling only: no firmware reads the ESP32 half yet (`docs/app-esp32-bundle.md`) |
+| `fw bundle-info <uf2>` | Show and verify the ESP32 app image a UF2 carries; `--extract DIR` writes it back out |
 | `fw screenshot`     | Capture the screen to a PNG (`--surface lcd|dvi`, `--crop x,y,w,h`, `--scale N`) via the agentio RTT channel (verified on hardware 2026-07-26) |
 | `fw press <btn>`    | Inject a button press+release (`fw hold` / `fw release` for a sustained hold) |
 | `fw touch <x> <y>`  | Inject a touch tap (`--down` / `--up` for a sustained touch)              |
@@ -328,9 +330,11 @@ build if the record is missing, duplicated, or wrong.
 Three things a reader needs to know about it:
 
 - **Every FW2 app contains exactly one record.** This BSP targets the DISPLAY
-  CPU; FW2 RAM apps do not embed a second processor's image. An app with an
-  ESP32 half ships that half as a separate image for the ESP32 firmware
-  project (see "The ESP32-C5 and peer streams"); the UF2 stays DISPLAY-only.
+  CPU, and the loadable image in a UF2 is DISPLAY-only. An app with an ESP32
+  half builds that half with ESP-IDF (see "The ESP32-C5 and peer streams")
+  and may carry it in the same UF2 with `fw bundle-esp32`, in blocks a loader
+  does not stage; those blocks hold no record
+  (`docs/app-esp32-bundle.md`).
 - **Build identity is optional.** The current examples leave `build` and
   `build_ts` empty; consumers must accept that representation.
 - **Nothing in the firmware references the record**, so it is held by
@@ -572,9 +576,17 @@ resets recovered, PC-to-DISPLAY and PC-to-ESP32 text-route echoes clean
 ESP32's GPIO-report and text-event mirrors, and the green button under load
 in `canblast`.
 
-**Not there yet:** one build target that produces both halves; text or
-binary events pushed to the CM0; anything that lets a display app run code on
-the ESP32 without an ESP32 app already flashed there.
+**One file for both halves.** `fw bundle-esp32 <uf2> <esp-idf-build>` appends
+the ESP32 app image to the app's UF2 so the app is a single file in `/apps`,
+and `fw install-app` verifies it. This is host tooling only: no firmware
+reads the ESP32 half yet, so the ESP32 still has to be flashed as above.
+`docs/app-esp32-bundle.md` has the file format and the intended device
+behaviour. Do not describe a bundled UF2 as installing its ESP32 half.
+
+**Not there yet:** one build target that produces both halves; firmware that
+flashes the ESP32 half out of a bundled UF2; text or binary events pushed to
+the CM0; anything that lets a display app run code on the ESP32 without an
+ESP32 app already flashed there.
 
 ## How to add a driver
 
@@ -685,6 +697,8 @@ counters over RTT instead while a link is busy.
   section of `libs/onewili/wilibsp/README.md`, `onewili_stream.h` and
   `ow_stream_wire.h` beside it, "The ESP32-C5 and peer streams" above,
   `apps/dualcpu`, and the two dualcpu findings files.
+- **Both halves in one UF2**: `docs/app-esp32-bundle.md`
+  (`tools/uf2_bundle.py`, `fw bundle-esp32`, `fw bundle-info`).
 - **Related default-firmware subsystems** (implemented upstream in the default
   FreeWili 2 firmware, not in this BSP): LoRa WIO-E5 bridge
   (`docs/drivers/lora.md`), the MAIN-side ESP32-C5 link and

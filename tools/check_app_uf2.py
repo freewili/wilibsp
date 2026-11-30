@@ -5,8 +5,9 @@ import argparse
 import pathlib
 import struct
 
-from fw import check_app_uf2
+from fw import bundle_info, check_app_uf2
 from check_uf2_info import check as check_uf2_info
+import uf2_bundle
 
 
 def load_image(path):
@@ -37,6 +38,9 @@ def main():
     name, version, description = check_uf2_info(load_image(args.uf2))
     print(f"app UF2 target: {target}")
     print(f"FW2 app: {name} v{version:03d} - {description}")
+    bundle = bundle_info(args.uf2)
+    if bundle:
+        print(f"ESP32 half: {uf2_bundle.summary(bundle)}")
 
 
 if __name__ == "__main__":

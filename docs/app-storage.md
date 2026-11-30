@@ -45,6 +45,10 @@ it. What `fw flash` now refuses is an image *stored* in flash — most often
 base, so programming it replaces the DISPLAY firmware without ever saying so.
 Deliberate firmware replacement needs `fw flash --replace-display-firmware`.
 
+An app with an ESP32 half can carry that half in the same UF2; see
+[`app-esp32-bundle.md`](app-esp32-bundle.md). `fw install-app` verifies it
+along with the DISPLAY image.
+
 ## Publishing apps
 
 The loadable `.uf2` is part of the FreeWili app contract. App repositories
