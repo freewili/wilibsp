@@ -30,6 +30,26 @@ is an explicit fallback for legacy USB identities fwFinder cannot recognize.
 The host needs the `pyfwfinder` and `pyserial`
 Python packages; the command reports either missing dependency directly.
 
+On macOS, use Python 3.11 or newer. Apple's Python 3.9 can install the older
+`pyfwfinder 0.5.0`, which did not discover the connected FreeWili 2 in the
+[macOS discovery check](superpowers/findings/2026-12-02-macos-fwfinder-e2e.md).
+Configure a BSP-local environment with an installed Python 3.11+ interpreter
+(the example uses Python 3.13):
+
+```bash
+python3.13 -m venv .venv
+.venv/bin/python -m pip install -r tools/requirements.txt
+tools/fw install-app build/apps/my_app/my_app.uf2
+```
+
+The POSIX `tools/fw` launcher prefers the BSP's `.venv/bin/python`; direct
+`python3 tools/fw.py` calls use whichever Python that command selects. For
+those calls, activate `.venv` first or explicitly use `.venv/bin/python`.
+Discovery only enumerates USB devices. Before a direct serial install or
+launch, disconnect MAIN in FreeWili GUI so the two processes do not compete
+for its port. A successful discovery check does not verify an SD transfer.
+
+
 Before touching the device, `fw install-app` parses every UF2 block and refuses
 anything targeting QSPI flash. Loadable DISPLAY apps must target SRAM
 (`0x20000000..0x20070000`) or PSRAM (`0x11000000..0x11800000`) consistently.

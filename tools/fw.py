@@ -136,13 +136,26 @@ def _fwfinder_main_port(serial_number=None):
     try:
         import pyfwfinder
     except ImportError as exc:
-        raise RuntimeError("install pyfwfinder before using 'fw install-app'") from exc
+        raise RuntimeError("install device dependencies with Python 3.11+: "
+                           "python -m pip install -r tools/requirements.txt "
+                           f"(current interpreter: {sys.executable})") from exc
     devices = pyfwfinder.find_all()
     if serial_number:
         devices = [d for d in devices if str(getattr(d, "serial", "")) == serial_number]
     if not devices:
         suffix = f" with serial {serial_number!r}" if serial_number else ""
-        raise RuntimeError("no FreeWili device found" + suffix)
+        hint = ""
+        if sys.platform == "darwin":
+            from importlib.metadata import PackageNotFoundError, version
+            try:
+                installed = version("pyfwfinder")
+            except PackageNotFoundError:
+                installed = "unknown"
+            hint = (f"; pyfwfinder {installed}, Python {sys.version.split()[0]} "
+                    f"({sys.executable}). macOS FW2 discovery is verified with "
+                    "pyfwfinder 0.6.0 (requires Python 3.11+). Configure .venv using "
+                    "tools/requirements.txt and run tools/fw")
+        raise RuntimeError("no FreeWili device found" + suffix + hint)
     if len(devices) != 1:
         raise RuntimeError(f"{len(devices)} FreeWili devices found; pass --device SERIAL")
     ports = [u for u in devices[0].usb_devices
