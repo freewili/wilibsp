@@ -1,2 +1,7 @@
 #!/bin/sh
-exec python3 "$(dirname "$0")/fw.py" "$@"
+# Use the BSP's configured dependencies even when launched outside an activated venv.
+tool_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1
+if [ -x "$tool_dir/../.venv/bin/python" ]; then
+    exec "$tool_dir/../.venv/bin/python" "$tool_dir/fw.py" "$@"
+fi
+exec python3 "$tool_dir/fw.py" "$@"
